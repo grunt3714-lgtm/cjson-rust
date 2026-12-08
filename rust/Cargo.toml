@@ -1,0 +1,12 @@
+[package]
+name = "cjson_rs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "cJSON 1.7.18 ported to safe Rust, checked byte-for-byte against the C original"
+
+# No dependencies: the checker builds offline, and the port is the point.
+[dependencies]
+
+[profile.release]
+debug = false

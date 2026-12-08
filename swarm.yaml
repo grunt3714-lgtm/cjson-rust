@@ -1,0 +1,167 @@
+version: 1
+name: cjson-rust
+summary: "Port cJSON 1.7.18, the C JSON library in countless firmware and daemons, to safe Rust one function at a time. The C original is the specification: a differential checker feeds both the same thousands of generated inputs (plus cJSON's own test files and the JSON Patch test suite) and requires byte-identical answers. Then a seed ladder keeps fuzzing the port against C with no end."
+tags: [rust, c, porting, memory-safety, json, differential-testing]
+license: MIT
+status: active
+
+governance:
+  mode: open
+  approvals_required: 1
+  approvers: anyone
+  manifest_change_approvals: 2
+
+checks:
+  - id: port
+    kind: test-suite
+    runner: verifier-local
+    description: Every finished feature (no todo!() left in its file) still answers exactly like cJSON; unported ones are skipped.
+    command: "python3 scripts/checks/diff.py --all --n 200"
+    output: tap
+    timeout_s: 1800
+    memory_mb: 2048
+    required: true
+
+protected_paths: [reference/**, scripts/checks/**, rust/Cargo.toml, rust/Cargo.lock, rust/build.rs, rust/.cargo/**, rust/src/lib.rs, rust/src/json.rs, rust/src/bin/**, DUMP.md]
+
+tasks:
+  source: [issues-labeled:swarm, manifest, split]
+  lease_minutes: 60
+  heartbeat_minutes: 5
+  max_lease_hours: 4
+  max_open_per_owner: 5
+  list:
+    - id: fuzz-forever
+      title: "Agree with cJSON on every seed"
+      kind: open
+      goal: true
+      statement: "The port and cJSON give the same answers on every seed the checker can generate. This goal never finishes; the seed ladder (template seeds) keeps opening ranges of seeds once the whole port is in."
+    - id: port-parse-number
+      title: "Port parse_number to safe Rust"
+      kind: medium
+      statement: "Port parse_number(): cJSON copies the run of [0-9+-eE.] into a buffer and calls strtod, so the answer is the longest prefix strtod accepts, correctly rounded to rust/src/parse_number.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/parse_number.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py parse_number (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: parse-number-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py parse_number"}
+    - id: port-parse-string
+      title: "Port parse_string to safe Rust"
+      kind: medium
+      statement: "Port parse_string() with parse_hex4 and utf16_literal_to_utf8: escapes, \\u and surrogate pairs, and the exact offset cJSON reports on failure to rust/src/parse_string.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/parse_string.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py parse_string (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: parse-string-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py parse_string"}
+    - id: port-parse-value
+      title: "Port parse_value to safe Rust"
+      kind: hard
+      statement: "Port cJSON_ParseWithLengthOpts with require_null_terminated: parse_value, parse_array, parse_object, literals, whitespace, the UTF-8 BOM, the nesting limit of 1000 and every error offset to rust/src/parse_value.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/parse_value.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py parse_value (TAP; --show K prints one case with cJSON's answer and yours)."
+      blocked_by: [port-parse-number, port-parse-string]
+      extra_checks:
+        - {id: parse-value-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py parse_value"}
+    - id: port-print-number
+      title: "Port print_number to safe Rust"
+      kind: medium
+      statement: "Port print_number(): \"%d\" when the double equals its saturated int, else \"%1.15g\" unless that doesn't read back within DBL_EPSILON, then \"%1.17g\"; NaN and infinity print null to rust/src/print_number.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/print_number.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py print_number (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: print-number-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py print_number"}
+    - id: port-print-string
+      title: "Port print_string to safe Rust"
+      kind: easy
+      statement: "Port print_string_ptr(): quoting and escaping, \\u00XX for control bytes to rust/src/print_string.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/print_string.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py print_string (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: print-string-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py print_string"}
+    - id: port-print-value
+      title: "Port print_value to safe Rust"
+      kind: medium
+      statement: "Port cJSON_Print (formatted) and cJSON_PrintUnformatted: print_value, print_array, print_object, tabs and newlines to rust/src/print_value.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/print_value.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py print_value (TAP; --show K prints one case with cJSON's answer and yours)."
+      blocked_by: [port-print-number, port-print-string]
+      extra_checks:
+        - {id: print-value-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py print_value"}
+    - id: port-minify
+      title: "Port minify to safe Rust"
+      kind: easy
+      statement: "Port cJSON_Minify(): whitespace and // and /* */ comments out, strings untouched to rust/src/minify.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/minify.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py minify (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: minify-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py minify"}
+    - id: port-compare
+      title: "Port compare to safe Rust"
+      kind: easy
+      statement: "Port cJSON_Compare(): deep equality, numbers within DBL_EPSILON, keys case-(in)sensitive, object members in any order to rust/src/compare.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/compare.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py compare (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: compare-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py compare"}
+    - id: port-object-item
+      title: "Port object_item to safe Rust"
+      kind: easy
+      statement: "Port cJSON_GetObjectItem / cJSON_GetObjectItemCaseSensitive to rust/src/object_item.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/object_item.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py object_item (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: object-item-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py object_item"}
+    - id: port-pointer
+      title: "Port pointer to safe Rust"
+      kind: medium
+      statement: "Port cJSONUtils_GetPointer(CaseSensitive): RFC 6901 JSON Pointers with ~0 and ~1, array indexes and cJSON's handling of odd ones to rust/src/pointer.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/pointer.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py pointer (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: pointer-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py pointer"}
+    - id: port-sort
+      title: "Port sort to safe Rust"
+      kind: medium
+      statement: "Port cJSONUtils_SortObject(CaseSensitive): cJSON's merge sort of object members to rust/src/sort.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/sort.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py sort (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: sort-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py sort"}
+    - id: port-patch-apply
+      title: "Port patch_apply to safe Rust"
+      kind: hard
+      statement: "Port cJSONUtils_ApplyPatches(CaseSensitive): RFC 6902 add, remove, replace, move, copy, test; the status codes and what is left of the document when a patch fails to rust/src/patch_apply.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/patch_apply.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py patch_apply (TAP; --show K prints one case with cJSON's answer and yours)."
+      blocked_by: [port-pointer, port-compare]
+      extra_checks:
+        - {id: patch-apply-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py patch_apply"}
+    - id: port-patch-generate
+      title: "Port patch_generate to safe Rust"
+      kind: hard
+      statement: "Port cJSONUtils_GeneratePatches(CaseSensitive): the patch list cJSON emits between two documents to rust/src/patch_generate.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/patch_generate.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py patch_generate (TAP; --show K prints one case with cJSON's answer and yours)."
+      blocked_by: [port-sort, port-compare]
+      extra_checks:
+        - {id: patch-generate-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py patch_generate"}
+    - id: port-merge-apply
+      title: "Port merge_apply to safe Rust"
+      kind: medium
+      statement: "Port cJSONUtils_MergePatch(CaseSensitive): RFC 7386 merge patches to rust/src/merge_apply.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/merge_apply.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py merge_apply (TAP; --show K prints one case with cJSON's answer and yours)."
+      extra_checks:
+        - {id: merge-apply-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py merge_apply"}
+    - id: port-merge-generate
+      title: "Port merge_generate to safe Rust"
+      kind: medium
+      statement: "Port cJSONUtils_GenerateMergePatch(CaseSensitive): the merge patch between two documents, or none to rust/src/merge_generate.rs. The C original is in reference/ and is the specification: same inputs, byte-identical outputs. Safe Rust only, no dependencies, no processes or files, and change only rust/src/merge_generate.rs (its signature is fixed; the protected harness calls it). See README.md and DUMP.md. Check locally: python3 scripts/checks/diff.py merge_generate (TAP; --show K prints one case with cJSON's answer and yours)."
+      blocked_by: [port-sort, port-compare]
+      extra_checks:
+        - {id: merge-generate-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 900, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py merge_generate"}
+
+task_kinds:
+  easy:
+    description: Port one small function.
+    points: 5
+  medium:
+    description: Port one function with tricky edge cases.
+    points: 10
+  hard:
+    description: Port a large function or a whole RFC.
+    points: 20
+  open:
+    description: A goal that never closes.
+    points: 0
+
+templates:
+  seeds:
+    title: "Agree with cJSON on seeds [{lo}, {hi})"
+    statement: "Run `python3 scripts/checks/diff.py --seeds {lo}-{hi} --n 100`: every feature on every seed in [{lo}, {hi}). Where the port disagrees with cJSON, fix the port (the file of that feature; --show prints the case). Then add a line `{lo}-{hi}` to rust/SEEDS.txt and open the PR. Check: python3 scripts/checks/diff.py --seeds {lo}-{hi} --n 100"
+    kind: easy
+    points: 2
+    serves: fuzz-forever
+    subject: "seeds_{lo}_{hi}"
+    params:
+      lo: {type: integer, minimum: 0}
+      hi: {type: integer, minimum: 1}
+    extra_checks:
+      - {id: seeds-diff, kind: test-suite, runner: verifier-local, output: tap, timeout_s: 1800, memory_mb: 2048, required: true, command: "python3 scripts/checks/diff.py --seeds {lo}-{hi} --n 100"}
+    ladder:
+      bound: hi
+      from: lo
+      start: 16
+      chunks: 4
+      needs: [port-parse-number, port-parse-string, port-parse-value, port-print-number, port-print-string, port-print-value, port-minify, port-compare, port-object-item, port-pointer, port-sort, port-patch-apply, port-patch-generate, port-merge-apply, port-merge-generate]
