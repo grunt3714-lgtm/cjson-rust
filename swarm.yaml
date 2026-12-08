@@ -1,5 +1,6 @@
 version: 1
 name: cjson-rust
+title: "cJSON in safe Rust"
 summary: "Port cJSON 1.7.18, the C JSON library in countless firmware and daemons, to safe Rust one function at a time. The C original is the specification: a differential checker feeds both the same thousands of generated inputs (plus cJSON's own test files and the JSON Patch test suite) and requires byte-identical answers. Then a seed ladder keeps fuzzing the port against C with no end."
 tags: [rust, c, porting, memory-safety, json, differential-testing]
 license: MIT
